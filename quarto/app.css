@@ -1,0 +1,50 @@
+/* Sizing for the app's own embeds only; all looks come from Quarto's, researchsite's and molstarview's stylesheets. */
+.molstarview { margin-bottom: 1rem; }
+.viewer-note { color: var(--bs-secondary-color); font-size: 0.875rem; text-align: center; }
+#quarto-margin-sidebar nav#TOC { position: sticky; top: 1rem; }
+.job-arrow { display: inline-block; margin: 0 0.3em; line-height: 1; vertical-align: middle; }
+/* A viewer placeholder holds no room until its viewer has something to show: the drawn
+   height is held only once the viewer or its drawing has mounted, and never while pending. */
+.run-viewer { min-height: 0; }
+.run-viewer:has(.molstar-notebook-viewer) { min-height: 440px; }
+figure.molstarview-pending > .run-viewer { min-height: 0; }
+/* A figure whose viewer has not even mounted yet shows no caption either. */
+figure:has(> .run-viewer:not(:has(*))) > figcaption { display: none; }
+/* Contents: every entry keeps Quarto's single rule line at the left; only the text steps right. */
+#quarto-margin-sidebar.sidebar nav#TOC ul > li > ul > li > a { padding-left: 1.7rem; }
+#quarto-margin-sidebar.sidebar nav#TOC ul > li > ul > li > ul > li > a { padding-left: 3.4rem; }
+/* The same room between every chart, its legend included, and its caption. */
+.quarto-float-fig .run-chart + * , .quarto-float-fig figcaption.quarto-float-caption-bottom { margin-top: 0.75rem; }
+.diagram-popover .callout { margin: 0; text-align: left; }
+.diagram-popover .callout-body > :last-child { margin-bottom: 0.4rem; }
+/* A chart is at most the original pages' figure width (52rem), centred in its column. */
+.run-chart { max-width: var(--figure-width, 52rem); margin-inline: auto; }
+figure.quarto-float-fig img.figure-img { max-width: min(100%, var(--figure-width, 42rem)); max-height: 28rem; width: auto; height: auto; }
+/* The breadcrumb bar's actions sit at its right end. */
+.header-breadcrumb .header-actions { margin-left: auto; display: flex; gap: 1rem; white-space: nowrap; }
+
+/* Responsive adjustments for mobile screens. */
+.katex-display { max-width: 100%; overflow-x: auto; overflow-y: hidden; }
+@media (max-width: 767.98px) {
+	.header-breadcrumb { flex-wrap: wrap; row-gap: 0.25rem; }
+	.header-breadcrumb .header-actions { margin-left: auto; gap: 0.75rem; }
+	.run-viewer:has(.molstar-notebook-viewer) { min-height: 300px; }
+	main.content table:not(.ref-table) { display: block; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+	.nav-tabs { flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; }
+	.nav-tabs .nav-link { white-space: nowrap; }
+	.callout .callout-header { flex-wrap: wrap; row-gap: 0.25rem; }
+}
+
+/* Two-column bibliography table under References and footnotes. */
+.ref-table { width: 100%; border-collapse: collapse; margin-bottom: 1.5rem; }
+.ref-table td { border: 0; padding: 0.25rem 0; vertical-align: baseline; background: transparent !important; }
+.ref-table td.ref-num { width: 1%; white-space: nowrap; padding-right: 0.75rem; font-variant-numeric: tabular-nums; color: var(--bs-secondary-color); text-align: left; }
+.ref-table td.ref-body { min-width: 0; overflow-wrap: anywhere; }
+.ref-table td.ref-body > p:last-child { margin-bottom: 0; }
+
+/* A captioned table has the same room below it as above, where its caption adds its own padding. */
+html body main table.table.caption-top:has(> caption) { margin-bottom: 1.5rem; }
+
+/* A scan's mark leads its title and its job icons; in diagram nodes styles.css places it. */
+img.organization-mark { width: 1.1em; height: 1.1em; margin-right: 0.4em; vertical-align: -0.15em; }
+.nodeLabel img.organization-mark { vertical-align: middle; }
