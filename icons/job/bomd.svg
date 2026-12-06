@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="35 40 443 443">
+  <!-- Drawn for the calculation pages in the style of Font Awesome's solid icons. -->
+  <circle cx="378" cy="140" r="96" fill="#393b79"/>
+  <path d="M 40 434 C 78 260 170 174 272 148 L 264 216 C 192 238 128 314 96 460 Z" fill="#393b79"/>
+  <path d="M 162 454 C 192 364 238 308 312 274" fill="none" stroke="#393b79" stroke-width="50" stroke-linecap="round"/>
+</svg>

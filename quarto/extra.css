@@ -1,0 +1,102 @@
+/* from math-header.html */
+
+/* Math axis labels may extend beyond Vega's native text bounds after zooming. */
+.cell-output.cell-output-display:has(.vega-embed) { overflow: visible; }
+/* A chart's redraw lays out only the chart, not the rest of the page. A chart is as wide as its column: vega-embed's
+   own inline block would shrink to the chart drawn, so a container-wide chart could never narrow. A chart of fixed
+   width, such as a faceted one, is centred in it. */
+.vega-embed { contain: layout style; display: flex; justify-content: center; width: 100%; }
+.vega-embed > .chart-wrapper.fit-x { flex: 1 1 auto; min-width: 0; }
+.vega-embed .role-axis-title > text { visibility: hidden; }
+.vega-embed .katex, #vg-tooltip-element .katex { font-size: 1em; }
+#vg-tooltip-element, #vg-tooltip-element td, #vg-tooltip-element th { font-size: 14px; font-family: system-ui; }
+/* The info button beside a described quantity, in a table header or a plot title, and the explanation it opens. */
+/* Its colours are its own wherever it sits: a host's id-scoped rules, such as Mermaid's for the spans and the node
+   shapes of a diagram, would otherwise outrank them. */
+.quantity-info-icon { display: inline-flex; vertical-align: -0.1em; margin-left: 0.3em; width: 0.9em; height: 0.9em;
+    color: #8c8c8c !important; cursor: help; pointer-events: auto; }
+.quantity-info-icon:hover { color: #333333 !important; }
+.info-hover { cursor: help; }
+/* In a diagram label the button centres on the lowercase letters, where the eye reads the text's middle, not on the
+   capitals, and the label's subscripts and formulas do not move it. */
+.calculations-diagram .quantity-info-icon { vertical-align: -0.2em !important; }
+.quantity-info-icon svg { width: 100%; height: 100%; }
+.quantity-info-icon svg, .quantity-info-icon svg * { fill: currentColor !important; stroke: none !important; }
+/* The warning sign beside a value or label that needs care, its caveat opening in the same popover. */
+.quantity-warning-icon { display: inline-flex; vertical-align: -0.1em; margin-left: 0.3em; width: 0.9em; height: 0.9em;
+    color: #e0a800 !important; cursor: help; pointer-events: auto; }
+.quantity-warning-icon:hover { color: #b38600 !important; }
+.quantity-warning-icon svg { width: 100%; height: 100%; }
+.quantity-warning-icon svg, .quantity-warning-icon svg * { fill: currentColor !important; stroke: none !important; }
+.quantity-popover { max-width: 22rem; font-size: 0.875rem; line-height: 1.4; text-align: left; white-space: normal;
+    font-weight: normal; }
+.quantity-popover ul { margin: 0.25rem 0 0; padding-left: 1.1rem; }
+.quantity-popover ul:first-child { margin-top: 0; }
+/* A popover's table is drawn as the page's tables are, Bootstrap's small table, at the popover's own size. */
+.quantity-popover .table { margin: 0.35rem 0 0; font-size: inherit; }
+.quantity-popover .table :is(td, th) + :is(td, th) { text-align: right; white-space: nowrap; }
+
+/* from folds.html */
+
+  /* The summary is the regular heading with its normal margins, led by a chevron
+     that turns down when the fold opens. Quarto mutes details > summary; keep the
+     normal heading colour. */
+  details.fold > summary { list-style: none; cursor: pointer; color: inherit; }
+  details.fold > summary::-webkit-details-marker { display: none; }
+  details.fold > summary > :is(h2, h3, h4, h5, h6) { display: flex; align-items: center; gap: 0.35em; }
+  details.fold > summary > :is(h2, h3, h4, h5, h6)::before {
+    content: "";
+    flex: none;
+    width: 0.8em;
+    height: 0.8em;
+    background-color: currentColor;
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M5.5 2.5 11 8l-5.5 5.5' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M5.5 2.5 11 8l-5.5 5.5' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+    transition: transform 0.15s ease;
+  }
+  details.fold[open] > summary > :is(h2, h3, h4, h5, h6)::before { transform: rotate(90deg); }
+  details.fold > summary:focus-visible { outline: 2px solid var(--bs-primary, #0d6efd); outline-offset: 2px; }
+
+/* from highlight.html */
+
+  /* Strokes draw outside the SVG (overflow: visible); a 1 px box keeps table and
+     output containers from gaining scrollbars (a zero-size SVG is not rendered). */
+  svg.rough-annotation { width: 1px !important; height: 1px !important; }
+  /* Shrink a highlighted display equation to the formula's width; it stays centred. */
+  span.highlight .katex-display > .katex, span.highlight-fail .katex-display > .katex { display: inline-block; }
+
+/* Side-by-side groups (.row-grid, generic) and linked jobs: one flex mechanism, nowrap forces
+   the row at every width, boxes share it and scroll sideways when narrow. Inline styles on
+   the markup carry the same rules so the row survives stale stylesheet copies. */
+.row-grid {
+	display: flex;
+	flex-wrap: nowrap;
+	gap: 0 2rem;
+	align-items: start;
+	overflow-x: auto;
+}
+.row-grid > * {
+	flex: 1 1 26rem;
+	min-width: min(100%, 26rem);
+	min-height: 0;
+}
+.linked-tables {
+	display: flex;
+	flex-wrap: nowrap;
+	gap: 0 2rem;
+	align-items: start;
+	overflow-x: auto;
+}
+.linked-job {
+	flex: 1 1 26rem;
+	min-width: min(100%, 26rem);
+	min-height: 0;
+	margin: 0;
+	padding: 1rem 1.25rem;
+	border: 1px solid var(--bs-border-color, #dee2e6);
+	border-radius: 0.5rem;
+}
+.linked-subtable { margin: 0; min-width: 0; }
+.linked-caption { font-size: 0.875rem; margin-bottom: 0.4rem; }
+/* A rule below the Link 0 block, where each job's route rows begin. */
+.subtables tr.route-first > td { border-top: 1px solid var(--bs-border-color, #dee2e6); }

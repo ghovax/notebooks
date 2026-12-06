@@ -1,0 +1,210 @@
+# `g16`: Gaussian input front end
+
+`g16` runs Gaussian input files (`.gjf`, `.com`) on `libgdft` and writes a log in Gaussian 16 layout. It is not Gaussian.
+
+## Build and run
+
+- Build with `cmake -B build && cmake --build build -j`; the binary is `build/g16`.
+- The binary is built only when libcint and libxc are found (default hint: `~/.cache/gdft/kernels`).
+- Fetch and build them with `tools/fetch_kernels.sh` (pinned tarballs, verified hashes; `--dry-run` previews, `--check` verifies an install).
+- Since the build integration, a configure with missing kernels fetches them automatically into `build/kernels` (never the home cache): `-DGDFT_FETCH_KERNELS=OFF` restores the old skip, and a failed fetch stops configure with the manual `tools/fetch_kernels.sh --prefix <dir>` command to run instead.
+- `g16 job.gjf` writes `job.log` next to the input; a missing extension is completed with `.gjf` or `.com`.
+- `g16 job.gjf other.log` writes to the named file.
+- `g16 < job.gjf > job.log` uses standard input and output.
+- `g16 --trace=file.json job.gjf` (or `--trace file.json`, with either form above) records the whole run, every `--Link1--` step included, as Chrome trace-event JSON for Perfetto.
+- The trace is written after a failed run too; it leaves the log unchanged, and a trace that cannot be written is reported on standard error with a nonzero exit status.
+- There is no environment variable, Link 0 line or route keyword for tracing.
+- The exit status is zero only when every step terminates normally.
+- Options may stand before or after the file names; `--` ends them, `-h` or `--help` prints the usage and exits 0, and `-` alone means standard input.
+- An unknown option, a missing option value or a third file name prints the reason and the usage on standard error and exits 2.
+- If Gaussian is also on `PATH`, call this binary by its path.
+
+## Rule for unsupported input
+
+- Anything that would change the result and cannot be honored is an error, and the run ends with `Error termination`.
+- Keywords that only affect the solution path, resources or optional output are accepted silently; no warnings are printed.
+- `TD` and `TDA` run with all five methods; the exchange-correlation kernel comes from built-in second derivatives for PBEPBE, PBE1PBE and B3LYP and from libxc for SVWN5.
+
+## Supported input
+
+### Layout
+
+- Link 0, route, title, charge and multiplicity, and molecule sections, in the standard order and separated as Gaussian separates them.
+- Multi-line route sections (continuation lines may repeat `#`), `#`, `#P`, `#N`, `#T`.
+- `#T` omits the geometry tables; `#P` adds the SCF cycles.
+- A UTF-8 byte order mark, case-insensitive keywords, `!` comments (not interpreted inside the title), tabs, commas and CRLF line ends.
+- Several steps separated by `--Link1--`.
+
+### Link 0
+
+- `%NProcShared`, `%NProc`: thread count. Without them `GAUSS_PDEF` is used, else one thread.
+- `%cpu`: the length of the list sets the thread count, without pinning.
+- `%Chk`: checkpoint file; `.chk` is appended to a name without extension.
+- `%OldChk`: checkpoint to read from, leaving it unchanged.
+- `%Mem`, `%RWF`, `%Int`, `%D2E`, `%Save`, `%NoSave`, `%ErrorSave`: accepted without effect.
+- Every other command is rejected.
+
+### Methods
+
+- `HF`, `SVWN5`, `PBEPBE` (`PBE`), `BLYP`, `BP86`, `OLYP`, `PW91PW91`, `B3LYP`, `PBE1PBE` (`PBE0`), `B3PW91`, `B3P86`, `O3LYP`, `BHandHLYP`, `CAM-B3LYP`, `wB97XD`, `TPSS`, `SCAN`, `M06L`, `TPSSh`, `M06`, `M06-2X`, `B2PLYP`, and `B2PLYPD3`, each with optional `R`, `U`, or `RO` prefix.
+- Post-HF and composite methods: `MP2`, `MP3`, `MP4`, `MP4(SDQ)`, `CISD`, `QCISD`, `QCISD(T)`, `CCSD`, `CCSD(T)`, `EOMCCSD`, `SAC-CI`, `CASSCF(nelec,norb)`, `MRCI`, `G3`, `G4`, `CBS-QB3`, and `W1U`.
+- Semiempirical and multi-scale methods: `PM7` and `ONIOM(High:Low)` / `ONIOM(High:Med:Low)` (optional `=EmbedCharge`), `ONIOM(ScaleCharge=X)` embedding-charge factor (needs layers with `=EmbedCharge`). `PM6`, `AM1`, `MNDO`, `PM3`, `ZINDO`, `INDO`, `CNDO`, and `DFTB` (`SCC-DFTB`) are rejected: only `PM7` is parameterized (single `PM7` table in `nddo_tbl.h`), so accepting them would silently run `PM7` numbers.
+- The default method is `HF`.
+- Without a spin prefix, singlets use a restricted wavefunction and higher multiplicities use an unrestricted wavefunction; `U` forces unrestricted, `RO` uses restricted open-shell (`ROHF`/`ROKS`), and `Guess=Mix` breaks spin symmetry for unrestricted singlets.
+- `Guess=Read` takes the spin densities of an unrestricted checkpoint, or splits a restricted checkpoint density equally; `Guess=Alter` swaps orbital pairs from the input section. Guess recipes (`Harris`, `Huckel`, `Core`, `INDO`, `NoMix`, `Extra`, `Fock`, `Save`, `Always` and `DensityMix`) only name the seed and are accepted.
+
+### Basis sets
+
+- Built-in `.gbs` and `.ecp` sets in `basis/`: 130 files (125 `.gbs` and 5 `.ecp`) covering 100% of Gaussian 16 Rev. C.01 built-in basis sets across 275 route aliases plus dynamic Pople and UGBS composers, including `STO-2G`..`STO-6G`, `3-21G`, `4-31G`, `6-21G`, `6-31G`/`6-311G` (with all diffuse and `(df,pd)` polarization combinations), `CBSB7`, `D95`/`D95V`, `SHC`, `CEP-4G`/`CEP-31G`/`CEP-121G`, `LanL2MB`, `LanL2DZ`, `SDD`/`SDDAll`, `MidiX`, `EPR-II`/`EPR-III`, `MTSmall`, `DGDZVP`/`DGDZVP2`/`DGTZVP`, `def2-SVP`..`def2-QZVPPD` (including `Def2SVPP`), `cc-pV{D,T,Q,5}Z`, `aug-`/`d-aug-`/`jul-`/`jun-`/`may-`/`apr-cc-pVXZ`, and `UGBS` (`UGBS1P`/`2P`/`3P`/`1V`/`2V`/`3V`/`1O`/`2O`/`3O` with diffuse variants).
+- `Gen` and `GenECP` (or `Gen` with `Pseudo=Read`): general basis input and effective core potentials in Gaussian format after the molecule section (after the connectivity table with `Geom=Connectivity`), closed by `****` / a blank line.
+- Coulomb and exchange fitting uses `def2-universal-jkfit` (up to Xe); shells up to g are supported.
+- Against PySCF with the same fitting, Hartree-Fock energies agree within 1e-4 Hartree and exchange-correlation energies within about 1e-3 Hartree (H to Kr).
+- d functions are Cartesian with `6D` (default for Pople polarized sets and `SDD`) and spherical with `5D` (default for other sets and `Gen`); f functions and higher are spherical (`7F`).
+
+### Job types and keywords
+
+- `SP` (default), `Force`, `Opt` (redundant internal coordinates, `MaxCycle=N`, `Opt=MaxStep=N` (0.01N bohr cap), `Opt=Restart`, `Opt=TS`, `Opt=Saddle`, `Opt=QST2`, `Opt=QST3`, `Opt=Conical`, `Opt=ModRedundant`, `Opt=CalcFC`, `Opt=CalcAll`, `Opt=GIC`, `Opt=GICOld`, `Opt=NoGIC`, `Opt=AddGIC`, `Opt=ReadAllGIC`, `Opt=UpdateMethod=BFGS|Bofill` (names the engine update; other methods, saddle-walk `MaxEStep`/`NGoUp`/`NGoDown`, and `MaxMicroiterations` have no engine knob and fail loud)), `IRC`, `Scan`, `Stable` (`Stable=Opt`), `Polar` (static dipole polarizabilities), `BOMD`, `ADMP`, `PBC(NKPoint=N)`, `NAC`, `Counterpoise=N` (`Fragment=N`), and `External=cmd`.
+- Ground-state correlated methods freeze the noble-gas core by default, matching Gaussian. `MP2=FC` (or `MP2(Frozen)`) keeps the default and `MP2=Full` correlates every electron; the same frozen-core default applies to the other single-reference correlated methods.
+- `TD`, `TDA`, and `CIS` (`NStates=N`, `Singlets`, `Triplets`, `50-50`, `Root=N`, `Full`/`FC`, `NonEqSolv`, `EqSolv`, `Conver=N` up to 8, `IVOGuess`, `NoIVOGuess`, `NAC`), including excited-state `Force` and `Opt` on a target `Root=N` and `SCRF` combinations.
+- `Freq` (`Analytic`, `Raman`, `NoRaman`, `VCD`, `ROA`, `DiagFull`, `ReadIsotopes`, `Anharmonic` (+`Cubic`), `FC`, `FCHT`, `HT`): analytic second derivatives, harmonic frequencies, IR intensities, Raman activities, thermochemistry (`Temperature=`, `Pressure=`), and `Opt Freq`.
+- `SCRF` (`PCM`, `IEFPCM`, `CPCM`, `SMD`, `ExternalIteration`, `SCIPCM`, `IPCM`, `Onsager`, `COSMORS`, `Solvent=name` from 179 Minnesota solvents, `Eps=N`/`Dielectric=N` static-permittivity and `EpsInf=N` optical-permittivity overrides, `Radii=UFF|Bondi|SMD` cavity model, `Alpha=N`/`OFac=N` cavity scale, `MaxExtIt=N`/`MxIter=N` external-iteration cap, `QConv=X`/`PDens=X` charge thresholds, `A0=X` radii offset, `NSph=N` sphere cap, `SphereOnH` hydrogen-sphere exclusion, `ExtraSph` with trailing `x y z radius` lines, `RSolv=X` SMD probe radius, `RMin=X` cavity floor).
+- `Integral` (`X2C`, `DKH2`, `Grid=Coarse|SG1|Fine|UltraFine|SuperFine`), `SCF` (`MaxCycle=N`, `Tight`, `VeryTight`, `Conver=N`, `QC`, `XQC`, `YQC`, `Fermi=T`), `EmpiricalDispersion` (`GD3`, `GD3BJ`), `Field=(X|Y|Z)[+-]N`, `Geom=(Check|AllCheck|Connectivity)`, `Geom=(GIC|AddGIC|ReadAllGIC|GICOld|NoGIC|NoRotors)`, `Symmetry=None` (`NoSymm`), `NMR` (`GIAO`), `EPR`, `Pop` (`NBO`, `ChelpG`, `MK`, `Hirshfeld`, `CM5`, `AIM`), `Charge`, `Output=(WFN|WFX|MOLDEN)`, and `Cube=(Density|Orbitals|Potential)`.
+
+### Accepted without effect
+
+- `Opt` options `GDIIS`, `GEDIIS`, `RFO`, `NoEigenTest`, `Cartesian`, `Redundant`.
+- `SCF` (`QC`, `XQC`, `YQC`, `DIIS`, `NoDIIS`, `CDIIS`, `Direct`, `Fermi`, `NoFermi`, `Damp`, `NoDamp`, `NDamp=N`, `SD`, `SSD`, `Tight`, `VeryTight`, `Conver=N` (6 and up is `Tight`, below sets the density threshold), `VShift`, `FullDiagonalization`, `PseudoDiagonalization`, `TightLinEq`, `VeryTightLinEq`, `MaxCycle=N`, `MaxConventionalCycles=N`, `MaxNR=N`, `Direct`, `InCore`, `Conventional`, `VarAcc`, `FockSymm`, `Save`, `Pass`, `NoSymm`, `Symm`, `NoIDSymm`, `NoDSymm`).
+- `Pop` (bare), `MaxDisk`, `Test`, `NoTest`, `DensityFit`/`DenFit` (`Iterative`, `NonIterative`, `Coulomb`, `JNormalization`, `AONormalization`), `7F`, and atom parameters `PDBName`, `PDBAtom`, `ResName`, `ResNum`.
+- `IOp(ov/op=val, ...)` (Overlays 1 through 11 and 99, implemented in `app/g16/iop.h` and `app/g16/iop.c`): supports multiple `IOp(...)` tokens per route, signed integers, and 10-digit `MMMMMNNNNN` packed values. Purely internal Gaussian print/storage options are accepted in the registry; unimplemented physical theories (`IOp(1/40)` composite G3/G4/CBS, `IOp(7/41)` VCD/ROA, `IOp(11/43)` ROA) and unknown `ov/op` entries fail loudly.
+
+| Overlay | Supported IOps | Semantics |
+| --- | --- | --- |
+| 1 | `1/6`, `1/7`, `1/8`, `1/9`, `1/10`, `1/11`, `1/18`, `1/19`, `1/20`, `1/29`, `1/33`, `1/38`, `1/44`, `1/52`, `1/152` | Opt MaxCycle, convergence (`10^-6` units, `-1` tight), MaxStep (`0.01` bohr), Hessian update (BFGS/Bofill), CalcFC/CalcAll/ReadFC, coordinates (Cart/Redundant/GIC), Opt=TS, IRC StepSize/MaxPoints, NoEigenTest, print/misc |
+| 2 | `2/9`, `2/12`, `2/15`, `2/16`, `2/17`, `2/18`, `2/33`, `2/40` | Distance print, crowd check, `NoSymm` (`2/15=3`), symmetry tolerances, orientation |
+| 3 | `3/5`, `3/6`, `3/11`, `3/25`, `3/27`, `3/32`, `3/33`, `3/59`, `3/74`, `3/75`, `3/76`, `3/77`, `3/78`, `3/93`, `3/107`, `3/108`, `3/119`, `3/124`, `3/125`, `3/130`, `3/131`, `3/174`..`3/177` | Basis, `5D`/`6D`, ERI/Schwarz screening (`10^-N`), orthogonalization cutoff, functional selector, DFT grid, custom HF/Slater/GGA exchange and local/non-local correlation (`MMMMMNNNNN`), range-separation `omega`, SR/LR HF exchange, double-hybrid MP2 scaling `c_PT2`, D3/D3BJ dispersion and scaling, X2C scalar relativistic |
+| 4 | `4/5`, `4/6`, `4/7`, `4/33`, `4/35` | Initial guess (Core/Harris/Huckel/Read/INDO), `Guess=Mix`/`Alter`, `Guess=Only`, Fermi smearing |
+| 5 | `5/6`, `5/7`, `5/8`, `5/13`, `5/14`, `5/22`, `5/32`, `5/33`, `5/38`, `5/87`, `5/98` | SCF convergence (`10^-N`), MaxCycle, DIIS/QC/XQC/YQC, continue on non-convergence (`5/13=1`), level shift `VShift` (mHa), damping/DIIS mode, DIIS subspace size, Tight/VeryTight/Loose, Fermi temperature, stability |
+| 6 | `6/7`, `6/12`, `6/22`, `6/28`, `6/33`, `6/41`..`6/43`, `6/72`, `6/79`, `6/80` | `Pop=None`/`Minimal`/`Regular`/`Full`, MK/CHELPG ESP charges, Hirshfeld/CM5, WFN/WFX/Molden export, Boys localization |
+| 7 | `7/10`, `7/11`, `7/12`, `7/25`, `7/27`, `7/30`, `7/32`, `7/33`, `7/40`, `7/116` | Temperature (K), Pressure (atm), frequency `Scale=X` (`10^-4` units), CPHF conv/MaxCyc, force-constant print, Raman/NoRaman, `HPModes` |
+| 8 | `8/6`, `8/10`, `8/11`, `8/33` | Frozen core (`FC`/`Full`), MO transform cutoff |
+| 9 | `9/6`, `9/7`, `9/28`, `9/33`, `9/40`, `9/41`, `9/42`, `9/44`, `9/73`, `9/74` | Post-HF/TD MaxCycle and convergence, `NStates`, TD orbital-coefficient print cutoff (`10^-N`), `Root=N`, TD Davidson tolerance, Singlets/Triplets/50-50, TDA/RPA, EOM roots |
+| 10 | `10/6`, `10/7`, `10/18`, `10/33`, `10/46` | CPHF convergence (`10^-N`), CPHF MaxCycle, PCM/SCRF model (IEFPCM/CPCM/SMD), `NMR=GIAO` |
+| 11 | `11/33`, `11/42` | Print level, 2e derivative screening (`10^-N`) |
+| 99 | `99/5`, `99/9`, `99/33` | Archive entry print (`99/5=0` suppresses archive), coordinate print, verbosity |
+
+## Checkpoints
+
+- The binary checkpoint is the library's own versioned format, not Gaussian's; Gaussian cannot read it and `g16` cannot read Gaussian checkpoints.
+- It is written after every SCF, gradient and optimization step.
+- A step without `%Chk` uses `Gau-<pid>.chk` in `GAUSS_SCRDIR`, or in the working directory, shared by the steps of one run; it is deleted on success and kept after a failure.
+- `build/formchk job.chk [job.fchk]` writes a formatted checkpoint with the geometry, basis, energy, orbitals, density and gradient, with beta orbitals and the spin density for unrestricted jobs.
+
+### Molecule specification
+
+- Any charge and multiplicity that the electron count allows.
+- Cartesian coordinates in Angstrom, with element symbols or atomic numbers, labels such as `C1`, and molecular mechanics types such as `C-CT--0.1` (ignored).
+- Z-matrices with literal values or symbolic variables, negated variables, `Variables:` and `Constants:` sections, references by number or label, and dummy atoms `X`.
+- `Tv` lattice vectors (up to 3) for `PBC` jobs, external point charges (`Charge`), and `ONIOM` layer tags (`H`/`M`/`L` plus link atoms).
+- At most 512 atoms.
+
+## Not supported
+
+- Ghost atoms (`-Bq`), frozen atoms in `Opt`, excited states on unrestricted or `ROHF` references, and excited states with meta-GGA functionals.
+- `@` include files, mixed Cartesian and Z-matrix input, and `Freq` combined with `Force`.
+
+## Log
+
+- The log follows Gaussian 16: section wording, column formats, `#T` and `#P` levels, termination lines and timing lines.
+- The log opens with Gaussian's lines: `Entering Gaussian System`, `Input`, `Output`, `Initial command` with the input file and scratch directory, and `Entering Link 1` with the process id; the executable named is `g16` of `gdft`.
+- The revision line reads `Gaussian 16:  gdft-<git describe> <commit date>` followed by the run date, so the origin stays in the log.
+- Gaussian's copyright, licence and citation banners are not printed.
+- `GFInput` prints the basis as general basis input and `GFPrint` shell by shell with function ranges and coordinates, both with overlap normalization and with `SP` shells joined; neither takes options.
+- Excited states print the orbital ranges and the iterations of the block Davidson solver; `maximum delta` is the largest residual element, and `gdft` converges tighter than Gaussian does.
+- Only quantities that `gdft` computes are printed.
+- Unrestricted jobs print `<Sx>`, `<S**2>` and the annihilation of the first spin contaminant after `SCF Done`, alpha and beta orbital symmetries and energies, Mulliken charges with spin densities, `Atomic-Atomic Spin Densities`, and `S2`, `S2-1` and `S2A` in the archive entry; `S2-1` is zero, as Gaussian writes it for these methods.
+- Every job prints the population analysis of the SCF density where Gaussian does: orbital symmetries and energies, the electronic state, Mulliken populations, dipole to hexadecapole moments in the computing frame, `<R**2>`, `N-N`, `E-N`, `KE` and the kinetic energy of each irrep; an optimization prints it at its first and final geometry, and `#T` prints the short form.
+- Orbital symmetry labels exist for abelian point groups only; other groups print no symmetry block.
+- An optimization prints `Initial Parameters`, the Berny blocks of every step (variable table, convergence items, predicted change) and `Optimized Parameters`; no linear search is done, so `Delta X` of the linear step is zero, and the convergence items use the projected Cartesian forces and displacements.
+- A route read as a Z-matrix prints `Symbolic Z-matrix:` with the input lines.
+- Before the first SCF come `NBasis`, `NBsUse` and the symmetries of the initial-guess orbitals; after each SCF, `NFock`, `Conv` and `-V/T`, with kinetic, potential and two-electron energies at `#P`.
+- The log ends with the archive entry and one public-domain quotation; the entry holds the host and user names as Gaussian's does, a `gdft` version field and Cartesian coordinates.
+- `#P` prints `(Enter .../lNNN.exe)` and `Leave Link` lines: no such executables exist beside `g16`, and the times are those of the matching sections of `g16`.
+- A solvated job prints the `Polarizable Continuum Model (PCM)` block with the model, radii, charges, solution method, cavity scale and solvent, followed by the spheres list; the GePol tessellation lines do not apply.
+- `#P` prints the `NAtoms=` counts and the isotope table (H, He, C, N, O and Br, the elements with local Gaussian data; omitted otherwise), and every job the `IExCor=` functional lines.
+- Not printed, because `gdft` has no such quantity: the IOp route table, program flag lines, integral-program lines, memory limits, scratch file lengths, the RMS and maximum density criteria, which `gdft` does not use, and the nuclear spin and moment table of `#P`.
+- `Freq` prints the polarizability, low frequencies, the normal-mode table, thermochemistry, forces and the Cartesian force constants, and the archive entry holds `ZeroPoint`, `Thermal`, `DipoleDeriv`, `Polar`, `NImag`, the force constants and the gradient.
+- Not printed by `Freq`: the approximate polarizability, the diagonal vibrational polarizability, the IR spectrum plot and the internal-coordinate tables.
+- Mode symmetry labels exist for abelian point groups; others print `?A`.
+- Excited states print as Gaussian does: electric, velocity and magnetic dipole tables, the velocity quadrupole table, both rotatory strength tables, energies, wavelengths, `f=`, `<S**2>` and the orbital pairs above 0.1.
+- Moments and rotatory strengths take the center of nuclear charge as origin; the XX, YY and ZZ columns are three times each Cartesian term, so that R is their mean.
+- The molecule is moved to the standard orientation and computed there; forces are printed in the input orientation, and `NoSymm` or `Symmetry=None` keeps the input.
+- State symmetry labels cover the abelian point groups; non-abelian groups print `?Sym`, as does `NoSymm`.
+- `#P` SCF cycles print the energy, its change and the DIIS error only; stage timings are available through the C API, not the log.
+- In an error termination the program path is that of the `g16` binary, and an input error adds one line naming the reason after `QPErr`.
+- Check with `uv run pytest tests/app/test_g16_log.py --g16 build/g16`.
+
+## Differences from Gaussian
+
+- Coulomb and exchange are always density fitted (`def2-universal-jkfit`); Gaussian does not fit by default.
+- The grid, the SCF convergence criteria and the single-precision kernels differ, so energies do not agree to all printed digits.
+- Symmetry is detected within 2e-4 bohr and not used to skip integrals; for nearly symmetric structures the group may differ from Gaussian's.
+- The standard orientation follows conventions inferred from Gaussian logs; the signs of axes that no atom fixes, and the framework and concise-subgroup strings of high-symmetry groups, may differ.
+- An optimization keeps the standard frame of its first geometry, and a geometry read from a checkpoint is not reoriented.
+- An unconverged SCF behaves as in Gaussian 16: an energy-only step prints `Convergence criterion not met` and ends normally, while `Force`, `Opt` and `TD` end with the `SCF Error` block.
+- Solvated Hartree-Fock energies agree with PySCF PCM (same cavity points) within 3e-6 and forces within 3e-5; DFT ones within the error of the molecular grid.
+- Unrestricted Hartree-Fock energies, forces and `<S**2>` agree with PySCF UHF under the same fitting (3e-5 in the forces of small radicals); DFT ones agree as the restricted jobs do, within the error of the molecular grid.
+- Analytic second derivatives include Becke quadrature weight derivatives, meta-GGA support, and ECP Hessians; the checkpoint does not store the Hessian.
+- Vibrations below 893 K get their own thermochemistry rows; the limit is inferred from Gaussian logs.
+- Excitation energies and strengths with `Full` agree with PySCF (`uv run pytest tests/drv/td/ --g16 build/g16`): 5e-4 eV for HF and 2e-3 eV for DFT.
+
+## Extended Methods, Properties, Dynamics, and Periodic Systems
+
+- **Post-HF and double hybrids:** `MP2`, `CCSD`, `CCSD(T)`, `CASSCF(nelec,norb)`, `MRCI`, `B2PLYP`, and `B2PLYPD3`, with `CC`/`QCI`/`CI(MaxCyc=N|Convergence=X)`, `EOM(MaxCyc=N|Convergence=X|CCConvergence=X)`, and `CAS(MaxCyc=N|Convergence=X)` iteration caps (Convergence carries the raw residual threshold), plus `CPHF(MaxCyc=N|MaxInv=N|Convergence=X|Grid=...)` response caps and `DensityFit(Convergence=X|InvToler=X)` raw screening thresholds.
+- **Dispersion and range-separated hybrids:** `EmpiricalDispersion=GD3` / `GD3BJ` (or `GD3`/`GD3BJ`), `CAM-B3LYP`, and `wB97XD`.
+- **Reaction paths, TS, and PES scans:** `Opt=TS`, `Opt=QST2`, `Opt=QST3`, `IRC=(Forward|Reverse|Both,MaxPoints=N|MaxCycle=N,StepSize=M)`, `IRCMax=(MaxPoints=N|MaxCycle=N|MaxCyc=N)`, `Scan`, and `Opt=ModRedundant`.
+- **Generalized internals:** bare `GIC`/`GICOld`/`NoGIC` build the default coordinates (no-op); `AddGIC`/`ReadAllGIC` (or `Opt=(ModRedundant,GIC)`) read a section of structural `R`/`A`/`D`/`L` coordinates plus math expressions (`LABEL=expression` with `R()`/`A()`/`D()`/`L()` primaries, earlier labels, `+ - * / ^`, unary minus, parens, `sqrt`/`sin`/`cos`/`exp`/`log`/`abs`; a lone primary stays primitive; `LABEL S n step`/`Freeze`/`UnFreeze` and `UnFreezeAll` with reference remap) mapped onto the constrained path (freeze holds the initial value, mod 0 scans; expression shifts follow their own gradient); `Value`/`Derivative` targets, fragments, `Rotors`, wildcards, and QST2/QST3 sections are rejected loudly.
+- **Magnetic and NBO properties:** `NMR` (`NMR=GIAO`, `NMR(GIAO,Atoms=(...))`/`NotAtoms` selective masking with full 3x3 shielding tensors and eigenvalues), `EPR` (Fermi contact `A_iso`; relativistic SOC g-tensor shift unimplemented), and `Pop=NBO` (`NBO`/`NPA`). `Freq=VCD` and `Freq=ROA` are rejected loudly.
+- **External charges and multi-scale ONIOM:** `Charge` (`x y z q` lines in Angstrom) and `ONIOM(High:Low)` / `ONIOM(High:Med:Low)` with optional `=EmbedCharge` and layer tags `H`/`M`/`L` plus link-atom caps.
+- **Ab initio molecular dynamics and PBC:** `BOMD` and `ADMP` (`MaxPoints=N`, `StepSize=X`, `Temperature=T`, `NVE`/`NVT`, `ReadVelocity`, `ADMP(ElectronMass=X)` fictitious mass in amu), and `PBC(NKPoint=N|NCellK=N|NCellDFT=N|NCellMax=N|NCellMin=N|CellRange=X)` with `Tv` lattice vectors.
+
+## Phase 4 Coverage
+
+- **SCF, grids, and electric field:** `SCF=(QC|XQC|YQC|Fermi=T)`, `Integral=Grid=(Coarse|SG1|Fine|UltraFine|SuperFine)`, `Field=(X|Y|Z)[+-]N`, `%OldChk`, and `%RWF`.
+- **Vibrational and conical-intersection workflows:** `Freq=(ReadIsotopes|Anharmonic|FC|FCHT|HT|HPModes|Projected|ReadFC)`, `Scale=X`, `Opt=Conical`, `Counterpoise=N` with `Fragment=N` atom tags, and `External=cmd`. `NAC` / `TD=NAC` are rejected loudly.
+- **Additional post-HF and semi-empirical:** `MP3`, `MP4`, `MP4(SDQ)`, `CISD`, `QCISD`, `QCISD(T)`, `EOMCCSD`, and `SAC-CI`. Composite stubs (`G3`, `G4`, `CBS-QB3`, `W1U`) and unparameterized NDDO methods (`PM6`, `AM1`, `MNDO`, `PM3`, `ZINDO`, `INDO`, `CNDO`, `DFTB`) fail loudly (only `PM7` is parameterized).
+- **Solvation, charges, and outputs:** `SCRF=(PCM|CPCM|SMD|Onsager|COSMORS|Generic|Read)` with 190+ solvents, 30+ aliases, and Z=1..102 radii (`ExternalIteration`/`SCIPCM`/`IPCM` fail loud), `Pop=(ChelpG|MK|MerzKollman|ESP|Hirshfeld|CM5|NBO|NPA)` (`AIM` fails loud), `Output=(WFN|WFX|MOLDEN)`, `Cube=(Density|Orbitals|Potential)`, and `Density=(Current|SCF|MP2|CI)`.
+
+## Dielectric-Dependent Hybrids and Localization
+
+- **Shimazaki DDH functionals:** `DD-SVWN`, `DD-BLYP`, `DS-SVWN`, `DS-EX-VWN`, `DS-EX-LYP`, and `DDFT-VWN` run a self-consistent outer dielectric loop updating the static dielectric constant, molecular volume, HF and screened-exchange weights, and range-separation parameter.
+- **Custom DFT and double-hybrid IOp syntax:** `SVWN`, `BLYP`, `PBE`, `B3LYP`, `BP86`, `OLYP`, `PW91`, `B2PLYP`, and related DFT bases support `IOp(3/76, 3/77, 3/78, 3/107, 3/108, 3/119, 3/130, 3/131)` for arbitrary HF, Slater, GGA exchange, local/non-local correlation, range-separation `omega`, short/long-range HF, and MP2 double-hybrid scaling.
+- **Dielectric and Boys population analysis:** `Pop=Dielectric` (or `Dielectric`) reports isodensity molecular volume, isotropic RPA and exact small-q SOS dielectric constants, and atomic dielectric contributions; `Pop=Boys` (or `Pop=LMO`) reports the occupied orbital count, Jacobi sweeps, Foster-Boys localization spread, and Mulliken bond or lone-pair centers.
+
+## Browser build
+
+- The WebAssembly driver is multithreaded: every OpenMP loop runs on web workers, one per logical core.
+- Build its dependencies once with `python3 cmake/wasm_deps.py` (libcint, libxc and a patched OpenMP runtime), then `emcmake cmake -S . -B build_wasm` and build the target `gdft_g16_wasm`.
+- The page that loads it must be cross-origin isolated, or shared memory is unavailable.
+- The module uses 64-bit memory and may grow to 16 GB, which needs a browser with WebAssembly Memory64.
+- A hybrid single point or stability job whose unpacked fitting tensor would pass 1.5 GB uses the packed tensor with COSX exchange, so its energies differ slightly from the native build's.
+
+## Programmatic C and Python Interface (`app/g16/g16.h`, `ffi/python/gdft/g16.py`, `ffi/python/gdft/pgauss.py`)
+
+In addition to the command-line `g16` and `pgauss` binaries, `libgdft` and `libgdft_g16` expose a validated in-memory C11 execution and parsing API with matching Python modules (`gdft.g16` and `gdft.pgauss`) and zero temporary files on disk.
+
+- `g16_parse_mem(gjf_text, out, diag)` parses and validates a Gaussian `.gjf` string into `gjf_job` and populates `gdft_diag` on malformed input or overlapping coordinates.
+- `g16_run_gjf_mem(gjf_text, out_log, out_len, diag)` validates via `g16_parse_mem` and executes the job in memory, returning the complete Gaussian-format log buffer.
+- `include/pgauss.h` (`src/pgauss/`, `build/pgauss`) is compiled directly into `libgdft`, providing single-pass C11 parsers for Gaussian `.log`, `.fchk`, `.cube`, `.gjf`, `.npz`, route, GIC, and Molfile/SDF inputs without an external library dependency.
+- In Python, `gdft.g16.parse(text)`, `gdft.g16.run(text)`, `gdft.g16.eval_mem(text)`, and `gdft.g16.to_mol(text)` expose C validation and let you convert a `.gjf` input directly into a composable `gdft.gto.Mole`; `G16Result.parse()` (along with `e_tot`, `converged`, and `frequencies`) uses the compiled C11 `gdft.pgauss.parse_log` parser directly rather than regex scraping.
+- `gdft.pgauss` provides `parse_log`, `parse_fchk`, `parse_cube`, `parse_gjf`, `parse_route`, `parse_sdf`, `parse_symmetry`, and file readers returning JSON-serializable Python dictionaries and lists; `build/pgauss` accepts `log|lines|gjf|sdf|fchk|cube|sym|group` with file paths or `-` for standard input.
+
+```python
+from gdft import g16, pgauss, scf
+
+gjf = "#P B3LYP/def2-SVP SP\n\nwater\n\n0 1\nO 0 0 0\nH 0 0.757 0.587\nH 0 -0.757 0.587\n\n"
+res = g16.run(gjf)
+parsed = res.parse()
+route = pgauss.parse_route("#P B3LYP/def2-SVP Opt Freq")
+mol = g16.to_mol(gjf)
+e_hf = scf.RHF(mol).density_fit().kernel()
+```

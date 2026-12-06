@@ -1,0 +1,306 @@
+.molstar-notebook-viewer {position:relative;width:100%;}
+/* Until the first frame is drawn the plugin shows only its matte background; the viewer stays transparent,
+   showing the page behind it, and appears whole once mount() marks it ready. */
+.molstar-notebook-viewer:not([data-ready="1"]) {opacity:0;}
+.molstar-notebook-viewer .msp-plugin .msp-layout-standard {border:0;}
+
+/* Keep the native selection row above trajectory/animation controls and their popovers. */
+.molstar-notebook-viewer .msp-plugin :has(> .msp-viewport-top-left-controls) {
+    display: grid;
+    grid-template-rows: auto auto;
+    align-content: start;
+}
+.molstar-notebook-viewer .msp-plugin .msp-selection-viewport-controls {
+    grid-row: 1;
+    position: relative;
+    width: 430px;
+    max-width: 100%;
+    margin: 10px 52px 0 10px;
+}
+.molstar-notebook-viewer .msp-plugin .msp-viewport-top-left-controls {
+    grid-row: 2;
+    position: relative;
+    left: auto;
+    top: auto;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 6px 10px;
+    margin: 8px 52px 0 10px;
+}
+.molstar-notebook-viewer .msp-plugin .msp-viewport-top-left-controls > * {
+    float: none;
+    margin-right: 0;
+}
+
+/* KaTeX phantoms (such as mhchem's subscript placeholder) are transparent text; keep the label
+   outline from stroking them into visible glyphs. */
+.molstar-notebook-viewer [style*="color:transparent"] {-webkit-text-stroke: 0 !important;}
+/* Colour scale of a coloured isosurface, in the style of Molstar's own viewport controls. */
+/* Molstar backs its right-hand buttons with a half-transparent layer, which lets the scene show through them; here
+   they are as opaque as the top-left controls. */
+.molstar-notebook-viewer .msp-viewport-controls .msp-semi-transparent-background {opacity:1 !important; background:#f3f2ee !important;}
+.molstarview-legends {display:flex; justify-content:center; gap:12px; margin-top:6px;}
+.molstarview-legend {pointer-events:none;
+  padding:6px 10px; background:rgba(243,242,238,0.92); color:#332b1f; font:12px/1.3 "Helvetica Neue", "Segoe UI", Helvetica, sans-serif;
+  text-align:center;}
+.molstarview-legend-title {margin-bottom:4px; font-weight:bold;}
+/* The title bold as the drawing's scale and the charts' titles are; its math keeps KaTeX's own weight. */
+.molstarview-legend-title .katex {font-weight:normal;}
+/* The legend lets the pointer through to the scene, except over the info button of its title. */
+.molstarview-legend .quantity-info-icon {pointer-events:auto;}
+/* The bar keeps its length however long the title, as the drawing's Altair-like scale does, and its values sit under
+   its ends. */
+.molstarview-legend-bar {width:180px; height:10px;}
+.molstarview-legend-ticks {width:180px; display:flex; justify-content:space-between; margin-top:3px; font-variant-numeric:tabular-nums;}
+/* The snapshot dropdown in Molstar's control colours, replacing its native selector so titles can hold math. Its
+   rules carry the viewer's class, so they outrank Molstar's own button rules, and its arrow is a laid-out element, so
+   the title can never run under it. */
+.molstar-notebook-viewer .msp-state-snapshot-viewport-controls select {display:none !important;}
+/* The play buttons come first and the dropdown after them, so a title of a different width never moves the buttons
+   while snapshots are switched. The dropdowns join the buttons and one another into a single control, divided by
+   thin rules, and wrap onto the next row as whole dropdowns. */
+.molstar-notebook-viewer .msp-state-snapshot-viewport-controls {display:flex !important; flex-wrap:wrap; align-items:flex-start; row-gap:6px;}
+.molstar-notebook-viewer .msp-state-snapshot-viewport-controls > * {order:0;}
+.molstar-notebook-viewer .molstarview-menu {position:relative; display:inline-block; flex:none; order:3 !important;
+  margin-left:0;}
+.molstar-notebook-viewer .molstarview-menu .molstarview-menu-button {display:inline-flex; align-items:center; gap:0.35em;
+  height:32px; width:auto !important; max-width:none !important; padding:0 10px !important; overflow:visible !important;
+  white-space:nowrap; text-align:left !important; justify-content:flex-start;
+  background:#f3f2ee; color:#332b1f;}
+.molstar-notebook-viewer .molstarview-menu .molstarview-menu-title {flex:none;}
+.molstar-notebook-viewer .molstarview-menu .molstarview-menu-arrow {flex:none; width:0; height:0; margin-left:0.6em;
+  border:4px solid transparent; border-top-color:currentColor; transform:translateY(2px);}
+.molstar-notebook-viewer .molstarview-menu .molstarview-menu-count {flex:none; font-variant-numeric:tabular-nums;}
+.molstar-notebook-viewer .molstarview-menu .molstarview-menu-label {flex:none; opacity:0.7;}
+/* A thin rule before each dropdown, drawn inside it so it takes no room. */
+.molstar-notebook-viewer .molstarview-menu > .molstarview-menu-button {box-shadow:inset 1px 0 0 rgba(51,43,31,0.14);}
+/* A dropdown or typed choice that wraps to open a row has nothing before it to divide from (installRowRules). */
+.molstar-notebook-viewer .molstarview-row-start > .molstarview-menu-button,
+.molstar-notebook-viewer .molstarview-menu-input.molstarview-row-start {box-shadow:none;}
+.molstar-notebook-viewer .molstarview-menu .molstarview-menu-list {position:absolute; top:100%; left:0; z-index:20;
+  min-width:100%; max-height:320px; overflow-y:auto; background:#f3f2ee; box-shadow:0 2px 8px rgba(0,0,0,0.2);}
+/* Items are rows of Molstar's own control height. */
+.molstar-notebook-viewer .molstarview-menu .molstarview-menu-item {display:block; width:100% !important;
+  height:32px !important; line-height:32px !important; padding:0 10px !important; overflow:visible !important;
+  text-align:left !important; white-space:nowrap; background:transparent; color:#332b1f;}
+.molstar-notebook-viewer .molstarview-menu .molstarview-menu-item:hover {background:#e2ded3;}
+/* The option a dropdown shows now: bold on a background a shade darker than the hover's, so it stands out in the open
+   list and stays apart from the option under the pointer. */
+.molstar-notebook-viewer .molstarview-menu .molstarview-menu-current {font-weight:bold; background:#d3cdbd;}
+.molstar-notebook-viewer .molstarview-menu .molstarview-menu-current:hover {background:#cbc4b2;}
+/* A typed choice: its label and Molstar's own text field in the dropdowns' height, colours and dividing rule. */
+.molstar-notebook-viewer .molstarview-menu-input {display:inline-flex; align-items:center; gap:0.35em; height:32px;
+  padding:0 10px; box-sizing:border-box; background:#f3f2ee; color:#332b1f; box-shadow:inset 1px 0 0 rgba(51,43,31,0.14);}
+.molstar-notebook-viewer .molstarview-menu-input .msp-form-control {width:auto; height:24px; padding:0 6px;
+  font-variant-numeric:tabular-nums; text-align:right;}
+.molstar-notebook-viewer .molstarview-menu .molstarview-menu-item[hidden] {display:none !important;}
+/* The field display group's level label holds a unit; the slider's track takes Molstar's accent colour, whose
+   own rule is an unresolved Sass tint and draws nothing. */
+.molstar-notebook-viewer .molstarview-field-group .msp-slider-base-track {background-color:#9c835f;}
+
+/* Center every trajectory control and icon in Molstar's 32-pixel toolbar row. Molstar's default icon
+   margin shifts its SVGs upward, while an inline menu can otherwise align on a text baseline. */
+.molstar-notebook-viewer .msp-traj-controls .molstar-frame-controls > .msp-btn-icon,
+.molstar-notebook-viewer .msp-traj-controls > .msp-btn-icon {display:inline-flex !important; align-items:center; justify-content:center;}
+.molstar-notebook-viewer .msp-traj-controls .msp-material-icon {display:inline-flex; align-items:center; justify-content:center; line-height:1;}
+.molstar-notebook-viewer .msp-traj-controls .msp-material-icon svg {margin-bottom:0;}
+.molstar-notebook-viewer .msp-traj-controls .molstar-frame-label {line-height:32px;}
+/* Named frame landmarks use the snapshot menu's compact, content-sized control. */
+.molstar-notebook-viewer .molstar-frame-choices {display:inline-flex; align-items:center; height:32px; margin-left:6px;}
+.molstar-notebook-viewer .molstar-frame-choices .molstarview-menu-button {padding:0 8px !important;}
+.molstar-notebook-viewer .molstar-frame-choice-icon {display:inline-flex; flex:none; width:16px; height:16px;}
+.molstar-notebook-viewer .molstar-frame-choice-icon svg {width:100%; height:100%; fill:currentColor;}
+.molstar-notebook-viewer .molstar-frame-choices[hidden],
+.molstar-notebook-viewer .molstar-frame-choices .molstarview-menu-item[hidden] {display:none !important;}
+
+/* Frames: playback options | step and play | slider and where it is | named frames. The group's controls and Molstar's step
+   buttons share one row, ordered here: loop mode, speed | first, previous, play, next | slider, frame label | frame
+   landmarks. Starts: previous, play through, next | one dropdown per choice. Their icons differ: single chevrons and a
+   play triangle for frames, double chevrons and a playlist for starts. Each group wraps onto a new row as a whole.
+   Rules between clusters are drawn inside the control that follows them, and every icon button has one fixed size, so
+   neither a rule nor hovering moves anything. */
+.molstar-notebook-viewer .msp-traj-controls .molstar-frame-controls {display:contents !important;}
+.molstar-notebook-viewer .msp-traj-controls .molstar-mode-button {order:1;}
+.molstar-notebook-viewer .msp-traj-controls .molstar-speed-menu {order:2 !important; display:flex; align-items:center; height:32px;}
+.molstar-notebook-viewer .msp-traj-controls .molstar-speed-menu > .molstarview-menu-button {box-shadow:none;}
+.molstar-notebook-viewer .msp-traj-controls > [title="First Model"], .molstar-notebook-viewer .msp-traj-controls > [title="First Frame"], .molstar-notebook-viewer .msp-traj-controls > [title="最初のモデル"] {order:3; box-shadow:inset 1px 0 0 rgba(51,43,31,0.14);}
+.molstar-notebook-viewer .msp-traj-controls > [title="Previous Model"], .molstar-notebook-viewer .msp-traj-controls > [title="Previous Frame"], .molstar-notebook-viewer .msp-traj-controls > [title="前のモデル"] {order:4;}
+.molstar-notebook-viewer .msp-traj-controls .molstar-play-button {order:5;}
+.molstar-notebook-viewer .msp-traj-controls > [title="Next Model"], .molstar-notebook-viewer .msp-traj-controls > [title="Next Frame"], .molstar-notebook-viewer .msp-traj-controls > [title="次のモデル"] {order:6;}
+.molstar-notebook-viewer .msp-traj-controls .msp-slider {order:7; margin:0; box-shadow:inset 1px 0 0 rgba(51,43,31,0.14);}
+/* The handle, 18 px wide with a 2 px ring in the bar's colour, centres on the 4 px rail and on its ends, so insets of half
+   its width plus 8 px on both sides keep it 8 px from the separator at the first frame and 8 px from whatever follows at
+   the last, the counter or the bar's end when there is none. The counter's words start at its left, so that gap does not
+   vary with the frame shown. */
+.molstar-notebook-viewer .msp-traj-controls .msp-slider-base-handle {width:18px; height:18px; margin:-7px 0 0 -9px; border-width:2px;}
+.molstar-notebook-viewer .msp-traj-controls .msp-slider > div:first-child {left:17px !important; right:17px !important;}
+.molstar-notebook-viewer .msp-traj-controls .molstar-frame-label {order:8; margin:0 !important; padding:0 12px 0 0; justify-items:start;}
+.molstar-notebook-viewer .msp-traj-controls .molstar-frame-choices {order:9 !important; margin-left:0;}
+.molstar-notebook-viewer .msp-traj-controls > .msp-btn-icon, .molstar-notebook-viewer .msp-traj-controls .molstar-frame-controls > .msp-btn-icon,
+.molstar-notebook-viewer .msp-state-snapshot-viewport-controls > .msp-btn-icon {box-sizing:border-box; flex:none; width:32px; height:32px; margin:0; padding:0; border:0;}
+.molstar-notebook-viewer .msp-state-snapshot-viewport-controls > [title="Previous Start"] {order:0;}
+.molstar-notebook-viewer .msp-state-snapshot-viewport-controls > [title="Play Through Starts"] {order:1;}
+.molstar-notebook-viewer .msp-state-snapshot-viewport-controls > [title="Next Start"] {order:2;}
+/* What an icon control does, in Molstar's own hover box. Only its placement differs: fixed to the window, so it shifts
+   nothing, and as wide as its words, at least the native 100 px. */
+.molstar-notebook-viewer .molstar-control-label {position:fixed !important; z-index:100000; pointer-events:none;}
+.molstar-control-label[hidden] {display:none;}
+.molstar-notebook-viewer .molstar-control-label .msp-hover-box-body {position:static !important; visibility:visible !important; width:max-content !important; min-width:100px;}
+.molstar-notebook-viewer .molstar-control-label .msp-btn {padding:0 10px; color:#332b1f;}
+.molstar-notebook-viewer button:has(> .molstar-control-cover) {position:relative;}
+.molstar-notebook-viewer .molstar-control-cover::after {content:""; position:absolute; inset:0;}
+/* The control row's gap alone separates its groups; Molstar's own margin on the animation button would double it. */
+.molstar-notebook-viewer .msp-plugin .msp-viewport-top-left-controls > .msp-animation-viewport-controls {margin-right:0 !important;}
+/* A control that can never be used is not shown. The frame and snapshot buttons are disabled only for a moment while the
+   state updates, so hiding those would make the bar jump. */
+.molstar-notebook-viewer .msp-viewport-controls-buttons button:disabled {display:none;}
+.molstar-notebook-viewer .msp-viewport-controls-buttons > div:has(> button:disabled):not(:has(button:not(:disabled))) {display:none;}
+
+/* The 2D structure below a viewer, and the legend of its measurements. */
+
+/* The legend copies the pages' Altair legends (calcpages.notebook.display_chart with Vega's defaults): system-ui at
+   14px, a filled circle of area 100 px² per entry, 4px between symbol and label, 10px between entries and 2px between
+   rows, 18px below the drawing as Vega offsets a legend from its chart. */
+/* KaTeX enlarges its math by 1.21em; legend labels keep the 14px of Altair's, as its math header sets them. */
+/* The 2D map's colour scale, as Vega-Lite draws a gradient legend at the bottom of the pages' Altair charts: bold title,
+   charts' system-ui at 14 pixels. */
+.molstarview-scale { display: flex; justify-content: center; }
+/* A figure whose viewer has nothing drawn yet shows no caption: only the compute
+   button, if any, until its results are ready. */
+figure.molstarview-pending > figcaption {
+  display: none;
+}
+/* While mounting, the widget's box is measurable but takes no vertical space: it is
+   laid out invisibly at full width, then joins the flow once its first frame paints. */
+.molstarview.mounting {
+  position: relative;
+}
+.molstarview.mounting > .molstarview-target {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  visibility: hidden;
+}
+.molstarview-colorscale { display: flex; flex-direction: column; align-items: flex-start; margin-top: 18px; font-family: system-ui; font-size: 14px; line-height: 1.15; color: #000; }
+.molstarview-colorscale-title { font-weight: bold; margin-bottom: 5px; white-space: nowrap; }
+.molstarview-colorscale-title .katex { font-size: 1em; font-weight: normal; }
+.molstarview-colorscale-bar { height: 16px; }
+/* A tick under the bar at each contour level, in the contour lines' grey. */
+.molstarview-colorscale-ticks { position: relative; height: 4px; }
+.molstarview-colorscale-ticks > span { position: absolute; top: 0; width: 1px; height: 4px; margin-left: -0.5px; background: rgba(0, 0, 0, 0.45); }
+.molstarview-colorscale-labels { position: relative; height: 1.15em; margin-top: 1px; }
+.molstarview-colorscale-labels > span { position: absolute; top: 0; white-space: nowrap; }
+/* The drawing in the viewer's lower left corner, straight on the scene with no background, frame or shadow, as RDKit
+   draws it on a transparent canvas; the script scales it from its top left corner to fit. */
+/* A similarity map: the field image and the structure drawn over it fill one box of the map's proportions. */
+/* The drawing, with a similarity map's field under it on a canvas placed from the script, reaching past the drawing
+   where the field does rather than being cut at its edge. */
+.molstarview-colorfield { position: absolute; pointer-events: none; }
+
+
+.molstar-notebook-viewer :is(.msp-plugin, .msp-layout-standard, .msp-layout-main, .msp-layout-static, .msp-viewport,
+    .msp-viewport-host3d, canvas) { background-color: transparent !important; background-image: none !important; }
+
+/* Math in the viewers, their labels, legends and tooltips: match styles.css's exact sans-serif KaTeX font stack
+   (including MathGreek and var(--bs-body-font-family)) so every Latin and Greek glyph matches the body text. */
+:is(.molstar-notebook-viewer, [class^="molstarview-"], [class*=" molstarview-"]) :is(.katex, .katex :is(.mathrm, .textrm, .mainrm, .mathsf, .textsf, .amsrm)) {
+  font-family: KaTeX_SansSerif, MathGreek, KaTeX_Main, var(--bs-body-font-family), sans-serif;
+}
+:is(.molstar-notebook-viewer, [class^="molstarview-"], [class*=" molstarview-"]) .katex .mrel {
+  font-family: KaTeX_SansSerif, MathGreek, var(--bs-body-font-family), KaTeX_Main, sans-serif;
+}
+:is(.molstar-notebook-viewer, [class^="molstarview-"], [class*=" molstarview-"]) .katex .accent .accent-body {
+  font-family: KaTeX_Main; font-style: normal; font-weight: normal;
+}
+:is(.molstar-notebook-viewer, [class^="molstarview-"], [class*=" molstarview-"]) .katex :is(.mathnormal, .mathit, .textit) {
+  font-family: KaTeX_SansSerif, MathGreek, var(--bs-body-font-family), sans-serif; font-style: italic;
+}
+:is(.molstar-notebook-viewer, [class^="molstarview-"], [class*=" molstarview-"]) .katex :is(.mathbf, .textbf) {
+  font-family: KaTeX_SansSerif, MathGreek, var(--bs-body-font-family), sans-serif; font-weight: bold;
+}
+:is(.molstar-notebook-viewer, [class^="molstarview-"], [class*=" molstarview-"]) .katex :is(.boldsymbol, .mathboldsf) {
+  font-family: KaTeX_SansSerif, MathGreek, var(--bs-body-font-family), sans-serif; font-weight: bold; font-style: italic;
+}
+
+/* Auto-size Mol* viewport control panels, hover labels, and control-row labels so text never truncates. */
+.molstar-notebook-viewer .msp-plugin .msp-viewport-controls-panel {
+	width: max-content;
+	min-width: 310px;
+	max-width: min(480px, calc(100% - 56px));
+}
+.molstar-notebook-viewer .msp-plugin .msp-control-row {
+	display: flex;
+	align-items: center;
+	height: auto;
+	min-height: 32px;
+}
+.molstar-notebook-viewer .msp-plugin .msp-control-row > span.msp-control-row-label,
+.molstar-notebook-viewer .msp-plugin .msp-control-row > button.msp-control-button-label {
+	flex: 0 0 auto;
+	width: auto;
+	min-width: 120px;
+	max-width: none;
+	overflow: visible;
+	text-overflow: clip;
+	white-space: nowrap;
+}
+.molstar-notebook-viewer .msp-plugin .msp-control-row > div,
+.molstar-notebook-viewer .msp-plugin .msp-control-row > div.msp-control-row-text {
+	position: static;
+	inset: auto;
+	flex: 1 1 auto;
+	min-width: 130px;
+}
+.molstar-notebook-viewer .msp-plugin .msp-control-group-header > button {
+	overflow: visible;
+	text-overflow: clip;
+	white-space: nowrap;
+}
+.molstar-notebook-viewer .msp-plugin .msp-hover-box-body {
+	width: max-content !important;
+	min-width: 100px;
+	max-width: none !important;
+}
+.molstar-notebook-viewer .msp-plugin .msp-hover-box-body .msp-btn,
+.molstar-notebook-viewer .msp-plugin .msp-viewport-controls-panel .msp-btn:not(.msp-btn-icon),
+.molstar-notebook-viewer .msp-plugin .msp-viewport-controls-panel .msp-btn-block {
+	width: auto !important;
+	min-width: 100%;
+	max-width: none !important;
+	padding-left: 10px !important;
+	padding-right: 10px !important;
+	overflow: visible !important;
+	text-overflow: clip !important;
+	white-space: nowrap !important;
+}
+.molstar-notebook-viewer .msp-plugin .msp-flex-row {
+	flex-wrap: wrap;
+}
+.molstar-notebook-viewer .msp-plugin .msp-flex-row > .msp-flex-item {
+	flex: 1 0 auto !important;
+	min-width: max-content !important;
+}
+.molstar-notebook-viewer .msp-plugin .molstar-loading-btn {
+	display: flex !important;
+	align-items: center !important;
+	justify-content: center !important;
+	padding: 0 !important;
+	line-height: 1 !important;
+}
+.molstar-notebook-viewer .msp-plugin .molstar-loading-btn .spinner-border {
+	display: block;
+	width: 1rem;
+	height: 1rem;
+	border-width: 2px;
+	margin: 0;
+}
+
+/* Linked jobs: each job keeps route+Link 0 rows in one box; boxes lay out as a row (grid), never a column. */
+.row-grid{display:flex;flex-wrap:nowrap;gap:0 2rem;align-items:start;overflow-x:auto;}
+.row-grid>*{flex:1 1 26rem;min-width:min(100%,26rem);min-height:0;}
+.linked-tables{display:flex;flex-wrap:nowrap;gap:0 2rem;align-items:start;overflow-x:auto;}
+.linked-job{flex:1 1 26rem;min-width:min(100%,26rem);min-height:0;margin:0;padding:1rem 1.25rem;border:1px solid var(--bs-border-color,#dee2e6);border-radius:0.5rem;}
+.linked-subtable{margin:0;min-width:0;}
+.linked-caption{font-size:0.875rem;margin-bottom:0.4rem;}

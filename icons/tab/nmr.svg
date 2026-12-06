@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="16 16 480 480">
+  <!-- Drawn for the calculation pages in the style of Font Awesome's solid icons. -->
+  <ellipse cx="256" cy="276" rx="184" ry="84" fill="none" stroke="#1565c0" stroke-width="48"/>
+  <circle cx="256" cy="276" r="62" fill="#1565c0"/>
+  <path d="M 256 440 V 104" fill="none" stroke="#1565c0" stroke-width="52" stroke-linecap="round"/>
+  <path d="M 256 36 L 182 146 L 330 146 Z" fill="#1565c0"/>
+</svg>

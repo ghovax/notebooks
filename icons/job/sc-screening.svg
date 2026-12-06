@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="31 31 450 450">
+  <!-- Drawn for the calculation pages in the style of Font Awesome's solid icons. -->
+  <path fill-rule="evenodd" d="M 162.0 256.0 A 94.0 94.0 0 1 1 350.0 256.0 A 94.0 94.0 0 1 1 162.0 256.0 Z M 235.0 199.0 H 277.0 V 235.0 H 313.0 V 277.0 H 277.0 V 313.0 H 235.0 V 277.0 H 199.0 V 235.0 H 235.0 Z" fill="#4db6ac"/>
+  <path d="M 76.9 176.3 A 196.0 196.0 0 0 1 406.1 130.0" fill="none" stroke="#4db6ac" stroke-width="50" stroke-linecap="round"/>
+  <path d="M 446.2 208.6 L 346.7 134.1 L 474.5 87.6 Z" fill="#4db6ac"/>
+  <path d="M 435.1 335.7 A 196.0 196.0 0 0 1 105.9 382.0" fill="none" stroke="#4db6ac" stroke-width="50" stroke-linecap="round"/>
+  <path d="M 65.8 303.4 L 165.3 377.9 L 37.5 424.4 Z" fill="#4db6ac"/>
+</svg>

@@ -1,0 +1,187 @@
+# `libgdft` Public C API (`include/gdft.h`)
+
+All exported symbols live in `include/gdft.h` with `gdft_` prefixes and standard C11/`<stdint.h>` types (`int64_t`, `float`, `double`, `void *`).
+
+## Identifier Conventions
+
+| Token | Meaning |
+| --- | --- |
+| `nao`, `naux`, `nocc`, `nvirt` | Atomic orbitals, auxiliary functions, occupied/virtual orbitals |
+| `natom`, `nsh`, `npts`, `nspin`, `nch` | Atoms, shells, grid points, spin channels, response channels |
+| `nprim`, `prim0`, `nctr`, `c0`, `nfn`, `fn0` | Primitive/contraction counts and offsets |
+| `dens`, `mo`, `ovlp`, `fock`, `evals`, `occ` | Density, MO coefficients, overlap, Fock, eigenvalues, occupations |
+| `xyz`, `grad`, `hess`, `vpot`, `res`, `sol` | Coordinates, gradient, Hessian, potential, residual, solution |
+| `tol`, `flr`, `niter`, `nthreads` | Tolerance, floor, iteration count, OpenMP thread count |
+| `_f` / `_d` | Single-precision (`float`) vs double-precision (`double`) kernel variants |
+
+## `gdft_blas` ABI Contract (`include/gdft/gdft_blas.h`)
+
+Functions taking `const void *blas` expect a pointer to `gdft_blas` populated with ILP64 (`int64_t` integer arguments) CBLAS and Fortran LAPACK entry points:
+
+- **CBLAS**: `dgemm`, `sgemm`, `dsyrk`, `ssyrk`, `ssyr2k` (row-major `ROW_MAJOR = 101`, `NO_TRANS = 111`, `TRANS = 112`, `UPPER = 121`, `LOWER = 122`)
+- **LAPACK**: `dsyevd`, `ssyevd`, `dpotrf`, `dtrtri`, `dgesv`, `sgetrf`, `sgetrs`
+- **Optional threading hooks**: `set_threads`, `get_threads` (may be `NULL` when caller manages BLAS threads externally)
+
+## Tracing (`include/gdft/gdft_trc.h`)
+
+- Tracing is off until the caller starts it through the C API; there is no environment variable; `g16` starts it only for its `--trace` option.
+- `gdft_trc_start(nslot, cap)` preallocates per-thread buffers (0 selects the defaults), `gdft_trc_stop()` ends recording and `gdft_trc_free()` releases the buffers.
+- `gdft_trc_events(visit, ctx)` hands each recorded event to the caller as a plain struct.
+- Categories name the module of the code (`drv`, `scf`, `ints`, `xc`, `excited`, `linalg` and so on); driver stages sit in `drv`.
+- A team of more than one thread records one `<name>/work` span per thread in the category of its parent; a serial region records none.
+- `gdft_trc_stats(from, out, cap)` aggregates count, total and self time per span name.
+- `gdft_trc_json(sink, ctx)` serializes Chrome trace-event JSON, loadable by Perfetto, into a caller write callback; `gdft_trc_file(path)` is the file convenience.
+- `gdft_trc_dropped()` counts events lost to full buffers.
+- Call `events`, `stats`, `json`, `file`, `start` and `free` only while no other thread is inside the library.
+- The tracer is the one piece of process-wide mutable state; kernels otherwise stay pure.
+- `-DGDFT_TRACE=OFF` compiles the spans out.
+- `g16 --trace=out.json job.gjf` records a front end run (see [g16.md](g16.md)).
+- `test_mol --trace out.json` and `test_mol --trace-dir dir` record a benchmark run.
+
+```c
+gdft_trc_start(0, 0);
+gdft_job_run(&job, GDFT_SP, NULL, &res);
+gdft_trc_stop();
+gdft_trc_file("run.json");
+gdft_trc_free();
+```
+
+## Checkpoints (`include/gdft/gdft_ckpt.h`)
+
+- `gdft_ckpt_save` writes a versioned, checksummed binary file through a temporary file and a rename; it does not call `fsync`.
+- `gdft_ckpt_load` fills a zeroed or previously loaded `gdft_ckpt`; `gdft_ckpt_free` releases it.
+- An unrestricted wave function adds `mo_b`, `eps_b` and `spin_dens`.
+- `gdft_fchk_save` writes the Gaussian formatted checkpoint; `build/formchk in.chk [out.fchk]` is the command line form.
+- Errors are `GDFT_CK_*` codes with text from `gdft_ckpt_strerror`.
+
+## Driver job fields (`include/gdft_drv.h`)
+
+- `gdft_elem.ecp`: a semilocal effective core potential (`gdft_ecp`: core electrons, local angular momentum and terms in `float`) that replaces core electrons of the element, or null; its matrix enters the core Hamiltonian and its derivative the gradients. `gdft_ckpt.ncore` records the replaced electrons.
+- `smult`, `unres`: spin multiplicity (0 means 1) and separate alpha and beta orbitals, which an open shell needs; unrestricted jobs run energies, gradients and optimizations, not excited states or a `gdft_ref` backend. `gdft_func.xc` then holds spin-polarized libxc objects. `gdft_res.s2` and `s2a` are `<S**2>` before and after annihilation of the first contaminant, and `gdft_prop` needs `eps_b`, `irr_b` and `spin`.
+- `cartd`: six Cartesian functions per d shell (libcint's convention). The orbital shells then stop at d, and `gdft_cint` holds the Cartesian integrals with fitting entries (`eri2c`, `eri3c`, `iperi2c`, `iperi3c`) that take Cartesian orbital and spherical fitting shells. `gdft_xcbas.cartd` selects the Cartesian rows of the XC tables, `gdft_nfn` counts the functions of a shell, and `gdft_ckpt.cartd` records the choice.
+- `scf_maxit`, `opt_maxit`: cycle and step limits, 0 for the defaults; the step limit counts per run.
+- `guess`: checkpoint whose density starts the SCF.
+- `ck`, `ck_path`: checkpoint filled and written after each SCF, gradient and optimization step; failures are counted in `res.ck_fail`.
+- `opt_restart`: resume the optimizer state held in `ck`.
+- `on_scf`, `scf_ctx`: callback after every SCF cycle.
+- `gdft_prop.guess`: optional buffer that receives the irrep of every orbital of the initial guess.
+- `gdft_res`: `nmo`, `s_kept` and `s_dropped` describe the removal of linear dependencies, `scf_rmsd` and `scf_etol` the SCF convergence; every `gdft_opt_step` points to the result of its geometry.
+- `eps`: static permittivity of a polarizable continuum, with `cpcm` for the conductor-like response instead of the integral equation; energies and gradients of ground states, atoms Z=1..102. The surface potential, charges and Fock contribution accumulate in float64 with the SCF state.
+- `GDFT_FREQ` needs `res.freq` and `res.grad` and returns the gradient, the Hessian `freq->hess` (3 natm, 3 natm), the dipole derivatives `freq->dipd` (3 natm, 3) and the static polarizability, all in atomic units; restricted and unrestricted Hartree-Fock, LDA and GGA, including hybrids. Meta-GGA functionals, effective core potentials, and Becke quadrature weight derivatives are supported; excited states and a reference potential are rejected. The density fitting is differentiated with the energy and translational invariance sets the blocks of one atom.
+- `on_td`, `td_ctx`: callback after every excited-state iteration (`gdft_td_iter`: spin, subspace sizes, energies, largest residual elements).
+- `gdft_scf_orth_d` takes a final `edge` argument (2 values: smallest overlap eigenvalue kept, largest dropped), or null.
+
+## Basis sets (`include/gdft/gdft_gbs.h`)
+
+- `gdft_gbs_next` reads Gaussian general basis input one block at a time (centers, then shells or a basis set name) and returns coefficients as the integral tables take them; `gdft_gbs_free` releases the shells.
+- `gdft_gbs_enext` reads the effective core potential input that follows, one block at a time; `gdft_gbs_efree` releases it.
+- The `gdft_ecp_*` quadrature kernels (`include/gdft/gdft_ecp.h`) take `float`, and `gdft_ecp_pts` writes the points as `(3, count)`, the layout of `gdft_xc_bas_eval`.
+- `basis/` ships 130 basis and ECP files (125 `.gbs` and 5 `.ecp`) providing 100% Gaussian 16 Rev. C.01 built-in basis coverage: 275 `BASES[]` route aliases (STO-2G..6G, 3-21G, 4-31G, 6-21G, 6-31G/6-311G families, CBSB7, def2-SVP..QZVPPD, cc-pV{D,T,Q,5}Z, aug/d-aug/jul/jun/may/apr-cc-pVXZ, D95/D95V, SHC, CEP-4G/31G/121G, LanL2MB/LanL2DZ, SDD/SDDAll, MidiX, EPR-II/III, MTSmall, DGDZVP/DGDZVP2/DGTZVP, UGBS, and def2-universal-jkfit), dynamic Pople and UGBS polarization/diffuse composers, and `Gen`/`GenECP`, with sources and licences in the file headers.
+- Both the C API (`gdft_basis_exists`, `gdft_validate_mol`, `gdft_exec_*`) and the Python/PySCF API (`gdft.gto.M`, `gdft.Mole`, `gdft.scf`, `gdft.dft`, `gdft.ase`) resolve the same `gjf_basis_key` registry and honor `GDFT_BASIS_DIR` (automatically pointed to the bundled `basis/` directory when installed from a PyPI wheel via `uv add gdft` or `pip install gdft`).
+
+## Excited states
+
+- `gdft_job_run` with `GDFT_TDA` or `GDFT_RPA` computes `job.nstates` roots (0 means 3) of `job.mult` (singlets, triplets, or that many of each) and writes up to `res.state_cap` of them, ordered by energy, into the caller buffer `res.states`; the `job.nfrozen` lowest occupied orbitals take no part in the excitations (0 correlates all), and root gradients include the response of the rotations between them and the active ones; each `gdft_state` holds the energy, multiplicity and leading orbital pairs (normalized to `sum(X^2) - sum(Y^2) = 1/2`).
+- DFT functionals need `gdft_func.fxc`: per component a kind and weight; `GDFT_XC_SLATER`, `GDFT_XC_PBE_X`, `GDFT_XC_PBE_C` and `GDFT_XC_B3LYP` use the built-in `gdft_xc_fxc`, `GDFT_XC_LDA` and `GDFT_XC_GGA` a spin-polarized libxc object with its `vxc` and `fxc` entries.
+- `res.td_unconv` counts roots left above the residual limit.
+- With `job.root = N` (and `job.root_tda` for Tamm-Dancoff), `GDFT_FORCE` returns the total gradient of excited state N in `res.grad` and its total energy in `res.energy_root`, and `gdft_opt_run` minimizes that energy; both need a fitted (not reference) two-electron backend.
+- `gdft_opt_coords` lists the coordinates and starting values an optimization will use; every `gdft_opt_step` carries the quadratic model behind it (`gdft_opt_model`: coordinates, internal gradient, step, Hessian, its eigenvalues, the rational-function shift and the back-transformation residuals) and whether it converged.
+- With `gdft_cint.r` set to `int1e_r_sph`, each state also gets `dip` (`<0|r|n>`), `vel` (`<0|nabla|n>`), `osc`, `oscv`, and `has_osc` is set.
+- `gdft_exg_tmom` is the kernel behind the moments: `X + Y` amplitudes for the length gauge, `X - Y` for the velocity gauge.
+- A wave function that did not converge is reported in `res.scf_unconv`, and no gradient, excited state or further optimization step is derived from it.
+
+## Phase 2 and Phase 3 Drivers
+
+- `gdft_scan_run(job, coords_out, e_out, xyz_out, res)` runs rigid (`scan_mode=1`) or relaxed (`scan_mode=2`) internal-coordinate scans defined in `job->mods`.
+- `gdft_oniom_run(job, spec, work, opt, xyz_out, res)` evaluates 2-layer or 3-layer subtractive ONIOM energies, Jacobian-projected gradients, `EmbedCharge` polarization, and BFGS optimization.
+- `gdft_md_run(job, admp, nvt, maxpoints, stepsize_fs, temp_k, vel_in, trace, ctx, xyz_out, res)` propagates Born-Oppenheimer MD (`admp=0`) or McWeeny-purified ADMP (`admp=1`).
+- `gdft_pbc_run(job, work, res)` solves Gamma-point and Monkhorst-Pack k-point periodic GTO SCF and finite-difference forces using `job->tv` and `job->pbc_nk`.
+
+## Phase 4 Drivers
+
+- `gdft_vpt2_run` computes semi-diagonal VPT2 anharmonic frequencies and ZPE from finite differences of analytical gradients along normal modes.
+- `gdft_fcht_run` computes Duschinsky rotation matrices, Huang-Rhys factors, and Franck-Condon / Herzberg-Teller vibronic progressions.
+- `job->opt_conical` enables Levine-Coe-Martinez conical-intersection seam optimization (`gdft_nac_run` is quarantined and fails loudly).
+- `gdft_posthf_cc` and `gdft_eomcc_run` provide MP3, MP4, MP4(SDQ), CISD, QCISD, QCISD(T), EOM-CCSD, and SAC-CI correlation and excitation energies (`gdft_comp_run` is quarantined and fails loudly).
+- `gdft_pop_ext_run` computes ChelpG, MK, stockholder Hirshfeld, and CM5 atomic charges (AIM fails loud until QTAIM basins are implemented); `gdft_wfn_write` and `gdft_cube_write` format MOLDEN, WFN, WFX, and Gaussian Cube outputs. Additional driver helpers include `gdft_field_fd_run`, `gdft_irc_run`, `gdft_md_sample`, `gdft_solv_extit_done`, `gdft_solv_feps`, `gdft_solv_radius`, `gdft_solv_radius_model`, `gdft_stage_name`, and `gdft_vpt2_finalize`.
+
+## Dielectric Function, Orbital Localization, Fragment Coupling, and GMO
+
+- `gdft_diel_iexp` computes Obara-Saika plane-wave matrix elements `<mu | exp(i q.r) | nu>` in spherical GTO basis (l = 0..4), `gdft_diel_volume` integrates isodensity molecular volumes (`rho > 1e-3`), `gdft_diel_rpa` computes the Adler-Wiser RPA static dielectric constant `eps(q)` and atom-decomposed `eps_a(q)` for closed-shell and open-shell wave functions, and `gdft_diel_sos` computes the exact small-q dipole SOS polarizability and dielectric constant.
+- `gdft_ddh_params` and `gdft_ddh_run` implement Shimazaki self-consistent dielectric-dependent hybrid (DDH) and screened-exchange DFT (`DD-SVWN`, `DD-BLYP`, `DS-SVWN`, `DS-EX-VWN`, `DS-EX-LYP`, `DDFT-VWN`).
+- `gdft_boys_localize`, `gdft_boys_mulliken_pop`, and `gdft_boys_assign_bonds` provide Foster-Boys orbital localization with exact monotone 2x2 Jacobi sweeps and Mulliken bond/lone-pair center assignment.
+- `gdft_coupling_dipro` and `gdft_coupling_prune` compute fragment electronic coupling and charge-transfer integrals (`H`, `S`, pairwise Valeev-Bredas `J_eff`, and full Lowdin `S^(-1/2) H S^(-1/2)`) with optional H-cap removal for covalently linked fragments.
+- `gdft_gmo_overlap`, `gdft_gmo_orthonorm`, `gdft_gmo_proj_add`, `gdft_gmo_find_group_lmos`, `gdft_gmo_nn_intra`, and `gdft_gmo_nn_inter` implement Generalized Molecular Orbitals (GMO) fragment orthonormalization, Huzinaga-Cantu level-shift projection matrices, group LMO assignment, and nuclear repulsion kernels.
+
+## Orthogonal Composable C API (`include/gdft/gdft_api.h`)
+
+The high-level composable C API avoids monolithic configuration objects by splitting molecular geometry, mean-field settings, downstream electronic-structure methods, and multi-step workflows into orthogonal value types and handles.
+
+- Molecular specification: `gdft_mol_spec` mirrors `pyscf.gto.Mole` (atomic numbers, bohr coordinates, charge, `spin = 2S`, spherical or Cartesian shells, basis set, optional ECP, ghost atoms, point charges, and periodic lattice vectors).
+- Mean-field configuration and state: `gdft_scf_cfg` configures `RHF`, `UHF`, `ROHF`, `RKS`, `UKS`, or `ROKS` with optional density fitting, COSX, X2C or DKH2, D3 or D3BJ dispersion, and IEFPCM, CPCM, ddCOSMO, or SMD solvation; `gdft_mf_res` returns orbital energies, MO coefficients, occupations, densities, Mulliken charges, dipole moments, and an in-memory `gdft_ckpt` handle for zero-disk handoff.
+- Downstream methods: `gdft_grad_cfg` and `gdft_grad_res`, `gdft_hess_cfg` and `gdft_hess_res` (including pure C11 harmonic frequencies, IR intensities, normal modes, ZPE, and thermochemistry), `gdft_mp2_cfg` and `gdft_mp2_res`, `gdft_cc_cfg` and `gdft_cc_res` (CCSD, CCSD(T), EOM-CCSD, CISD, QCISD, MP3, MP4), `gdft_td_cfg` and `gdft_td_res` (TDA and TDDFT), `gdft_cas_cfg` and `gdft_cas_res` (CASSCF and MRCI), `gdft_opt_cfg` and `gdft_opt_res` (minimum and transition state), `gdft_irc_cfg` and `gdft_irc_res`, `gdft_scan_cfg` and `gdft_scan_res`, `gdft_stab_cfg` and `gdft_stab_res`, and `gdft_prop_cfg` and `gdft_prop_res`.
+- Batteries-included execution: `app/g16/api_exec.c` (declared in `app/g16/g16.h`) provides `gdft_exec_scf`, `gdft_exec_grad`, `gdft_exec_hess`, `gdft_exec_mp2`, `gdft_exec_cc`, `gdft_exec_td`, `gdft_exec_cas`, `gdft_exec_opt`, `gdft_exec_irc`, `gdft_exec_scan`, `gdft_exec_stab`, `gdft_exec_prop`, and `gdft_exec_workflow`, together with deterministic table queries `gdft_basis_exists`, `gdft_func_exists`, and `gdft_solvent_exists`.
+- Resource lifecycle: every result struct has a dedicated cleanup function (`gdft_mf_res_free`, `gdft_hess_res_free`, `gdft_wf_res_free`, and peers in `src/drv/api.c`).
+
+```c
+gdft_mol_spec mol = { .natm = 2, .z = h2_z, .xyz = h2_xyz, .basis = "def2-svp" };
+gdft_scf_cfg scf;
+gdft_scf_cfg_default(&scf);
+gdft_hess_cfg hcfg;
+gdft_hess_cfg_default(&hcfg);
+
+gdft_wf_step steps[2] = {
+    { .id = "opt", .kind = GDFT_STEP_OPT, .depends_on = GDFT_DEP_NONE, .pass_geom = 1, .pass_wfn = 1 },
+    { .id = "freq", .kind = GDFT_STEP_HESS, .depends_on = 0, .pass_geom = 1, .pass_wfn = 1, .hess = &hcfg },
+};
+gdft_wf_plan plan = { .mol = &mol, .default_scf = &scf, .steps = steps, .nsteps = 2 };
+gdft_wf_res out = { 0 };
+gdft_diag diag = { 0 };
+if (gdft_exec_workflow(&plan, &out, &diag) == GDFT_OK) {
+    /* use out.steps[1].hess.freq_cm and out.final_xyz */
+}
+gdft_wf_res_free(&out);
+```
+
+## Upfront Validation and Error Codes (`src/drv/api.c`)
+
+Every public validator (`gdft_validate_mol`, `gdft_validate_scf`, `gdft_validate_grad`, `gdft_validate_hess`, `gdft_validate_mp2`, `gdft_validate_cc`, `gdft_validate_td`, `gdft_validate_cas`, `gdft_validate_opt`, `gdft_validate_irc`, `gdft_validate_scan`, `gdft_validate_prop`, `gdft_validate_job`, and `gdft_validate_workflow`) runs deterministically before allocation or solver execution and populates `gdft_diag` with an exact `gdft_err_code`, field name, and message.
+
+- Geometry checks: rejects empty atom lists (`GDFT_ERR_GEOM_EMPTY`), invalid atomic numbers outside 1 to 118 (`GDFT_ERR_ATOM_Z`), non-finite coordinates (`GDFT_ERR_GEOM_NONFINITE`), and overlapping atoms closer than `GDFT_ATOM_MIN_DIST_BOHR` (`GDFT_ERR_GEOM_OVERLAP`).
+- Electronic structure checks: rejects non-positive electron counts, `spin > nelec`, and incompatible electron-spin parity (`GDFT_ERR_CHARGE_SPIN`), unknown basis sets (`GDFT_ERR_BASIS`), unknown XC functionals (`GDFT_ERR_FUNC`), and unknown solvents or dielectric constants at or below 1.0 (`GDFT_ERR_SOLVENT`).
+- Compatibility checks: rejects restricted closed-shell `RHF` or `RKS` on open-shell molecules, non-HF XC functionals on HF methods, MP2 or CC on DFT references (`GDFT_ERR_METHOD_COMPAT`), frozen-core counts at or above occupied orbitals, invalid CASSCF active-space bounds (`GDFT_ERR_POSTHF_BOUNDS`), and IRC without an upstream transition-state optimization or initial Hessian (`GDFT_ERR_WORKFLOW`).
+- Workflow DAG checks: rejects empty plans, duplicate or empty step IDs, out-of-range dependencies, cyclic dependency graphs, and missing SCF configurations before executing any step.
+
+## PySCF-Mirrored Python API (`ffi/python/gdft/`)
+
+The Python package generated from `ffi/python/gdft/_gen.py` and `ffi/python/gdft/_ffi.py` mirrors PySCF conventions while executing all numerical loops in compiled C11 kernels with zero disk I/O.
+
+- Molecular specification: `ffi/python/gdft/gto.py` provides `gdft.M(...)` and `gto.Mole` with PySCF atom formats, `natm`, `nbas`, `nelec`, `nelectron`, `nao`, `nao_nr()`, `nao_cart()`, `atom_coords()`, `atom_charges()`, `atom_symbol()`, `atom_pure_symbol()`, `atom_mass_list()`, `atom_nelec_core()`, `ao_labels()`, `aoslice_by_atom()`, `search_ao_label()`, `spinor_labels()`, `energy_nuc()`, `set_geom_()`, `copy()`, `tostring(format="xyz")`, `apply()`, compiled C11 1-electron and 2-electron integrals via `intor()`, `intor_symmetric()`, and `intor_by_shell()`, convenience factories (`RHF()`, `UHF()`, `ROHF()`, `RKS()`, `UKS()`, `ROKS()`, `MP2()`, `CCSD()`, `TDDFT()`, `TDA()`, `CASSCF()`, `Gradients()`, `Hessian()`, `Opt()`), and upfront C validation raising `GDFTValidationError` (a `ValueError` subclass).
+- Mean-field, DFT, density fitting, and scalar relativity: `ffi/python/gdft/scf.py` (`RHF`, `UHF`, `ROHF`, `SCF`, `HF`, `hf`, `uhf`, `rohf`, `addons` with `density_fit`, `newton`, `sfx2c1e`, `smearing_`, `frac_occ`, `remove_linear_dep_`) and `ffi/python/gdft/dft.py` (`RKS`, `UKS`, `ROKS`, `KS`, `Grids`, `numint`, `libxc`) support fluent chaining (`density_fit()`, `newton()`, `x2c()`, `sfx2c1e()`, `dkh2()`, `PCM()`, `ddCOSMO()`, `CPCM()`, `SMD()`, `D3()`, `dispersion()`, `apply()`), `run()`, `kernel()`, `analyze()`, `make_rdm1()`, `energy_elec()`, `energy_nuc()`, `energy_tot()`, `dip_moment(unit="Debye" | "AU")`, `mulliken_pop()`, `mulliken_meta()`, `spin_square()`, `get_ovlp()`, `get_hcore()`, `get_fock()`, `get_j()`, `get_k()`, `get_jk()`, `get_veff()`, `to_rhf()`, `to_uhf()`, `to_rohf()`, `to_ks()`, `reset()`, `stability()`, `Polarizability()`, `optimize()`, `scan()`, and `as_scanner()`; `ffi/python/gdft/df.py` (`DF`, `density_fit`, `incore`, `auxbasis`) and `ffi/python/gdft/x2c.py` (`X2C`, `x2c`, `sfx2c1e`, `dkh2`, `get_hcore`) expose compiled C11 density-fitting and X2C/DKH2 Hamiltonians directly.
+- Derivatives, thermochemistry, correlated methods, and excited states: `ffi/python/gdft/grad.py` (`Gradients`, `rhf`, `uhf`, `rks`, `uks`, `mp2`, `ccsd`, `tdscf`, `tddft`), `ffi/python/gdft/hessian.py` (`Hessian`, `rhf`, `uhf`, `rks`, `uks`, `mp2`, and `hessian.thermo` with `harmonic_analysis`, `thermo`, `dump_normal_mode`, and `dump_thermo`), `ffi/python/gdft/mp.py` (`MP2`, `RMP2`, `UMP2`, `DFMP2`, `DFRMP2`, `DFUMP2`), `ffi/python/gdft/cc.py` (`CCSD`, `RCCSD`, `UCCSD`, `CCSDT`, `DFCCSD`, `ccsd_t()`, `eomee_ccsd_singlet()`, `eomee_ccsd_triplet()`, `eomip_ccsd()`, `eomea_ccsd()`), `ffi/python/gdft/tdscf.py` (`TDA`, `TDHF`, `TDDFT`, `RPA`, `dRPA`, `dTDA`), `ffi/python/gdft/mcscf.py` (`CASCI`, `CASSCF`, `UCASSCF`, `MRCI`), and `ffi/python/gdft/prop.py` (`Properties`, `NMR`, `Polarizability`, `VCD`, `ROA`, `EPR`, `nmr`, `polarizability`, `magnetizability`).
+- Symmetry, periodic boundary conditions, localization, solvation, and tools: `ffi/python/gdft/symm.py` (`detect_symm`, `label_orb_symm`, `symmetrize_orb`, `param` backed by C11 `gdft_pg_find` and `gdft_pg_soao_build`), `ffi/python/gdft/pbc/` (`pbc.gto.Cell`, `pbc.gto.M`, `pbc.scf.KRHF`, `pbc.scf.KRKS`, `pbc.scf.RHF`, `pbc.scf.RKS` backed by C11 `gdft_pbc_run`), `ffi/python/gdft/lo.py` (`Boys`, `PipekMezey`, `PM`, `ER`, `orth`, `orth_ao`, `lowdin`, `vec_lowdin`, `schmidt`), `ffi/python/gdft/solvent.py` (`PCM`, `ddCOSMO`, `DDCOSMO`, `ddPCM`, `CPCM`, `SMD`), `ffi/python/gdft/semiempirical.py` (`PM7` in-memory C11 solver plus fail-loud guards for unparameterized `PM6`, `AM1`, `MNDO`), `ffi/python/gdft/tools.py` (in-memory `xyz_string`, `molden_string`, `fchk_string`, `molden`, `cubegen`, `fchk` with zero disk writes), and PEP 561 `py.typed` typing support.
+- Geometry optimization, ecosystem standards, dielectric/fragment kernels, G16, integrated Gaussian parsers, and ASE: `ffi/python/gdft/geomopt.py` (`optimize`, `as_pyscf_solver`, `Optimizer`, `IRC`, `Scan`, `bond_scan_mod`, `angle_scan_mod`, `dihedral_scan_mod`), `ffi/python/gdft/qcschema.py` (`compute`, `mol_to_qcschema`, `mol_from_qcschema`), `ffi/python/gdft/diel.py` (`ddh_params`, `dielectric`, `dd_dft`, `dipro_coupling`, `gmo_overlap`, `gmo_orthonorm`, `gmo_nn_intra`, `gmo_nn_inter`), `ffi/python/gdft/g16.py` (`G16Job`, `G16Result` with compiled `G16Result.parse()`, `parse`, `run`, `eval_mem`, `to_mol`), `ffi/python/gdft/pgauss.py` (`parse_log`, `parse_fchk`, `parse_cube`, `parse_gjf`, `parse_route`, `parse_sdf`, `parse_symmetry`, and file readers backed by `include/pgauss.h` inside `libgdft`), and `ffi/python/gdft/ase.py` (`GDFTCalculator`).
+- Zero-waste state reuse and serialization: `mf.kernel(guess=prev_mf)` and `Optimizer.kernel(guess=prev_mf)` pass converged in-memory densities directly into `gdft_exec_scf` and `gdft_exec_opt`; `Mole`, mean-field objects, `G16Job`, `G16Result`, and `diel` results support `.to_dict()`, `.to_json()`, and `pickle`.
+
+```python
+from gdft import dft, diel, g16, gto, hessian, qcschema, scf
+
+mol = gto.M(atom="O 0 0 0; H 0 0.757 0.587; H 0 -0.757 0.587", basis="def2-svp")
+mf = scf.RHF(mol).density_fit().run()
+grad = mf.nuc_grad_method().kernel()
+mp2 = mf.MP2().run()
+cc = mf.CCSD().run()
+e_t = cc.ccsd_t()
+
+ks = dft.RKS(mol, xc="b3lyp").PCM(solvent="water").dispersion("d3bj")
+mol_opt = ks.optimize()
+mf_opt = dft.RKS(mol_opt, xc="b3lyp").PCM(solvent="water").run(guess=ks)
+harm = hessian.thermo.harmonic_analysis(mol_opt, mf_opt.Hessian().kernel())
+
+# Structured G16Job, Shimazaki dielectric/DDH, and MolSSI QCSchema
+job = g16.G16Job.from_mol(mol_opt, method="B3LYP", freq=True)
+diel_res = diel.dielectric(mol_opt, method="B3LYP")
+qc_res = qcschema.compute(
+    {"driver": "energy", "model": {"method": "b3lyp", "basis": "def2-svp"}, "molecule": qcschema.mol_to_qcschema(mol_opt)}
+)
+```
